@@ -1,0 +1,166 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidServiceType(value) {
+      return value is string && value in ['Potret', 'Pernikahan', 'Wisuda', 'Produk', 'Videografi'];
+    }
+
+    function isValidReview(data) {
+      return data.authorUid is string &&
+        data.authorUid.size() >= 1 &&
+        data.authorUid.size() <= 128 &&
+        data.authorUid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.authorName is string &&
+        data.authorName.size() >= 2 &&
+        data.authorName.size() <= 60 &&
+        data.rating is int &&
+        data.rating >= 1 &&
+        data.rating <= 5 &&
+        isValidServiceType(data.serviceType) &&
+        data.comment is string &&
+        data.comment.size() >= 10 &&
+        data.comment.size() <= 800 &&
+        data.helpfulCount is int &&
+        data.helpfulCount >= 0 &&
+        data.helpfulCount <= 1000000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidHelpfulVote(data, voterUid) {
+      return data.keys().hasAll(['voterUid', 'createdAt']) &&
+        data.keys().hasOnly(['voterUid', 'createdAt']) &&
+        data.voterUid is string &&
+        data.voterUid == voterUid &&
+        data.voterUid == request.auth.uid &&
+        data.voterUid.size() >= 1 &&
+        data.voterUid.size() <= 128 &&
+        data.voterUid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.createdAt is timestamp &&
+        data.createdAt == request.time;
+    }
+
+    // Ulasan publik pengunjung MR.G Studio Kasikan (tanpa PII email/telepon)
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId);
+      allow list: if request.query.limit != null && request.query.limit <= 50;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(reviewId) &&
+        incoming().keys().hasAll([
+          'authorUid',
+          'authorName',
+          'rating',
+          'serviceType',
+          'comment',
+          'helpfulCount',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'authorUid',
+          'authorName',
+          'rating',
+          'serviceType',
+          'comment',
+          'helpfulCount',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidReview(incoming()) &&
+        incoming().authorUid == request.auth.uid &&
+        incoming().helpfulCount == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(reviewId) &&
+        isValidReview(incoming()) &&
+        incoming().authorUid == existing().authorUid &&
+        incoming().createdAt == existing().createdAt && (
+          // Action 1: Pemilik memperbarui isi ulasannya sendiri
+          (
+            existing().authorUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'authorName',
+              'rating',
+              'serviceType',
+              'comment',
+              'updatedAt'
+            ]) &&
+            incoming().helpfulCount == existing().helpfulCount &&
+            incoming().updatedAt == request.time
+          ) ||
+          // Action 2: Tambah dukungan "Membantu" secara atomik dengan dokumen helpfulVotes/{uid}
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['helpfulCount']) &&
+            incoming().helpfulCount == existing().helpfulCount + 1 &&
+            !exists(/databases/$(database)/documents/reviews/$(reviewId)/helpfulVotes/$(request.auth.uid)) &&
+            existsAfter(/databases/$(database)/documents/reviews/$(reviewId)/helpfulVotes/$(request.auth.uid))
+          ) ||
+          // Action 3: Batalkan dukungan "Membantu" secara atomik
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['helpfulCount']) &&
+            incoming().helpfulCount == existing().helpfulCount - 1 &&
+            existing().helpfulCount > 0 &&
+            exists(/databases/$(database)/documents/reviews/$(reviewId)/helpfulVotes/$(request.auth.uid)) &&
+            !existsAfter(/databases/$(database)/documents/reviews/$(reviewId)/helpfulVotes/$(request.auth.uid))
+          )
+        );
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(reviewId) &&
+        existing().authorUid == request.auth.uid;
+
+      // Subkoleksi vote per pengguna
+      match /helpfulVotes/{voterUid} {
+        allow get: if isSignedIn() && isValidId(reviewId) && isValidId(voterUid) && voterUid == request.auth.uid;
+        allow list: if false;
+
+        allow create: if isVerifiedUser() &&
+          isValidId(reviewId) &&
+          isValidId(voterUid) &&
+          voterUid == request.auth.uid &&
+          isValidHelpfulVote(incoming(), voterUid) &&
+          exists(/databases/$(database)/documents/reviews/$(reviewId)) &&
+          getAfter(/databases/$(database)/documents/reviews/$(reviewId)).data.helpfulCount ==
+            get(/databases/$(database)/documents/reviews/$(reviewId)).data.helpfulCount + 1;
+
+        allow update: if false;
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(reviewId) &&
+          isValidId(voterUid) &&
+          voterUid == request.auth.uid &&
+          exists(/databases/$(database)/documents/reviews/$(reviewId)) &&
+          getAfter(/databases/$(database)/documents/reviews/$(reviewId)).data.helpfulCount ==
+            get(/databases/$(database)/documents/reviews/$(reviewId)).data.helpfulCount - 1;
+      }
+    }
+  }
+}

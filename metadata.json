@@ -1,0 +1,6 @@
+{
+  "name": "MR.G Studio Kasikan",
+  "description": "Studio foto dan videografi di Belakang Pasar, Kasikan, Kec. Tapung Hulu, Kabupaten Kampar, Riau 28464. Lengkap dengan galeri karya, ulasan Google & pengunjung, serta rute interaktif.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

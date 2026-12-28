@@ -1,0 +1,93 @@
+{
+  "entities": {
+    "Review": {
+      "title": "Review",
+      "description": "Ulasan pengunjung website untuk MR.G Studio Kasikan tanpa menyimpan PII sensitif seperti email atau nomor telepon.",
+      "type": "object",
+      "properties": {
+        "authorUid": {
+          "type": "string",
+          "description": "UID Firebase Auth pemilik ulasan.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "description": "Nama tampilan pengunjung yang tampil publik.",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "rating": {
+          "type": "integer",
+          "description": "Nilai bintang dari 1 sampai 5."
+        },
+        "serviceType": {
+          "type": "string",
+          "description": "Kategori layanan foto atau videografi yang diulas.",
+          "enum": ["Potret", "Pernikahan", "Wisuda", "Produk", "Videografi"]
+        },
+        "comment": {
+          "type": "string",
+          "description": "Isi ulasan pengunjung dalam Bahasa Indonesia.",
+          "minLength": 10,
+          "maxLength": 800
+        },
+        "helpfulCount": {
+          "type": "integer",
+          "description": "Jumlah dukungan 'Membantu' yang diperbarui secara atomik bersama subkoleksi helpfulVotes."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp pembuatan ulasan (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp pembaruan terakhir ulasan."
+        }
+      },
+      "required": [
+        "authorUid",
+        "authorName",
+        "rating",
+        "serviceType",
+        "comment",
+        "helpfulCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "HelpfulVote": {
+      "title": "HelpfulVote",
+      "description": "Catatan dukungan 'Membantu' per pengguna pada sebuah ulasan agar satu pengguna hanya dapat memberi satu suara.",
+      "type": "object",
+      "properties": {
+        "voterUid": {
+          "type": "string",
+          "description": "UID pengguna yang menekan tombol Membantu.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp suara."
+        }
+      },
+      "required": ["voterUid", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Koleksi publik ulasan pengunjung MR.G Studio Kasikan."
+    },
+    "/reviews/{reviewId}/helpfulVotes/{voterUid}": {
+      "schema": { "$ref": "#/entities/HelpfulVote" },
+      "description": "Subkoleksi vote membantu per pengguna untuk mencegah duplikasi dan menjaga atomisitas helpfulCount."
+    }
+  }
+}
